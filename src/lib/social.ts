@@ -16,6 +16,7 @@ import {
   type Record2,
 } from "./stats";
 import { getChecklist } from "./collection";
+import { getPlayersList } from "./players";
 
 export type FriendStatus = "self" | "friends" | "incoming" | "outgoing" | "none";
 
@@ -134,6 +135,7 @@ export interface Profile {
     stats: ProfileStats;
     favorites: GameLite[];
     collection: CollectionPreview[];
+    playersSeen: number; // distinct (non-noise) players seen across attended games
     sharedCount: number; // games viewer + target both attended (0 when self)
   } | null;
 }
@@ -194,10 +196,11 @@ export async function getProfile(username: string, viewerId: string): Promise<Pr
   const canSee = status === "self" || status === "friends";
   if (!canSee) return { user, status, full: null };
 
-  const [games, favorites, checklist, sharedCount] = await Promise.all([
+  const [games, favorites, checklist, playersSeen, sharedCount] = await Promise.all([
     prisma.game.findMany({ where: attendedByUser(user.id), select: BASE_GAME_SELECT }).then((gs) => gs.map(toLite)),
     favoriteGamesOf(user.id),
     getChecklist(user.id),
+    getPlayersList(user.id).then((ps) => ps.length),
     status === "self"
       ? Promise.resolve(0)
       : prisma.game.count({ where: { AND: [attendedByUser(viewerId), attendedByUser(user.id)] } }),
@@ -211,5 +214,5 @@ export async function getProfile(username: string, viewerId: string): Promise<Pr
   };
   const collection: CollectionPreview[] = checklist.map((l) => ({ code: l.code, seen: l.seen, total: l.total }));
 
-  return { user, status, full: { stats, favorites, collection, sharedCount } };
+  return { user, status, full: { stats, favorites, collection, playersSeen, sharedCount } };
 }

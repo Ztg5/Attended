@@ -9,7 +9,13 @@ import type { PlayerListItem } from "@/lib/players";
 type Sort = "seen" | "name";
 const LEAGUE_ORDER = ["NFL", "MLB", "NBA", "NHL"];
 
-export function PlayersGrid({ players }: { players: PlayerListItem[] }) {
+export function PlayersGrid({
+  players,
+  hrefBase = "/players",
+}: {
+  players: PlayerListItem[];
+  hrefBase?: string;
+}) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("seen");
   const [league, setLeague] = useState<string>("ALL");
@@ -121,7 +127,7 @@ export function PlayersGrid({ players }: { players: PlayerListItem[] }) {
           {shown.map((p) => (
             <Link
               key={p.id}
-              href={`/players/${p.id}`}
+              href={`${hrefBase}/${p.id}`}
               className="flex items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2.5 transition-colors hover:bg-surface-2"
             >
               <PlayerHeadshot url={p.headshotUrl} name={p.name} size={40} />

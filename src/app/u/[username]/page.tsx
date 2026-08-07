@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Users, Lock, ArrowRight } from "lucide-react";
+import { Users, Lock, ArrowRight, UsersRound } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireUserId } from "@/lib/session";
 import { getProfile } from "@/lib/social";
@@ -135,6 +135,31 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
                 </Link>
               ))}
             </div>
+          </section>
+
+          {/* Players seen */}
+          <section className="mt-8">
+            <h2 className="section-head mb-3">
+              <span className="shrink-0 text-[15px] font-semibold text-ink">Players</span>
+              <span className="rule" />
+            </h2>
+            {full.playersSeen > 0 ? (
+              <Link
+                href={`/u/${user.username}/players`}
+                className="flex items-center gap-3 rounded-lg border border-border bg-surface px-5 py-4 transition-colors hover:bg-surface-2"
+              >
+                <UsersRound size={18} className="text-primary" />
+                <span className="text-sm">
+                  Seen <span className="tnum font-semibold">{full.playersSeen}</span> player
+                  {full.playersSeen === 1 ? "" : "s"}
+                </span>
+                <ArrowRight size={16} className="ml-auto text-faint" />
+              </Link>
+            ) : (
+              <div className="rounded-lg border border-border bg-surface px-4 py-6 text-center text-sm text-muted">
+                No players tracked yet.
+              </div>
+            )}
           </section>
         </>
       )}
