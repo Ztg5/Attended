@@ -24,7 +24,7 @@ export function LogTabs({
 
   return (
     <div>
-      <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div role="radiogroup" aria-label="How to add games" className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <OptionCard
           active={mode === "schedule"}
           onClick={() => setMode("schedule")}
@@ -66,19 +66,31 @@ function OptionCard({
   return (
     <button
       type="button"
+      role="radio"
+      aria-checked={active}
       onClick={onClick}
-      aria-pressed={active}
-      className={`rounded-lg border px-4 py-3 text-left transition-colors ${
+      className={`group flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors ${
         active
-          ? "border-primary bg-primary-weak"
-          : "border-border bg-surface hover:bg-surface-2"
+          ? "border-primary bg-primary-weak ring-1 ring-primary"
+          : "border-border bg-surface hover:border-primary hover:bg-surface-2"
       }`}
     >
-      <span className={`flex items-center gap-2 text-sm font-semibold ${active ? "text-primary" : "text-ink"}`}>
-        {icon}
-        {title}
+      {/* Radio dot — the "pick one" affordance that makes these read as selectable. */}
+      <span
+        aria-hidden="true"
+        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+          active ? "border-primary" : "border-muted group-hover:border-primary"
+        }`}
+      >
+        {active && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
       </span>
-      <span className="mt-1 block text-xs text-muted">{desc}</span>
+      <span className="min-w-0">
+        <span className={`flex items-center gap-2 text-sm font-semibold ${active ? "text-primary" : "text-ink"}`}>
+          {icon}
+          {title}
+        </span>
+        <span className="mt-1 block text-xs text-muted">{desc}</span>
+      </span>
     </button>
   );
 }
