@@ -137,29 +137,21 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
             </div>
           </section>
 
-          {/* Players seen */}
+          {/* Players — the count is intentionally NOT loaded here (it's a heavy query);
+              the list page fetches the players only when you follow this link. */}
           <section className="mt-8">
             <h2 className="section-head mb-3">
               <span className="shrink-0 text-[15px] font-semibold text-ink">Players</span>
               <span className="rule" />
             </h2>
-            {full.playersSeen > 0 ? (
-              <Link
-                href={`/u/${user.username}/players`}
-                className="flex items-center gap-3 rounded-lg border border-border bg-surface px-5 py-4 transition-colors hover:bg-surface-2"
-              >
-                <UsersRound size={18} className="text-primary" />
-                <span className="text-sm">
-                  Seen <span className="tnum font-semibold">{full.playersSeen}</span> player
-                  {full.playersSeen === 1 ? "" : "s"}
-                </span>
-                <ArrowRight size={16} className="ml-auto text-faint" />
-              </Link>
-            ) : (
-              <div className="rounded-lg border border-border bg-surface px-4 py-6 text-center text-sm text-muted">
-                No players tracked yet.
-              </div>
-            )}
+            <Link
+              href={`/u/${user.username}/players`}
+              className="flex items-center gap-3 rounded-lg border border-border bg-surface px-5 py-4 transition-colors hover:bg-surface-2"
+            >
+              <UsersRound size={18} className="text-primary" />
+              <span className="text-sm">See the players {display} has seen</span>
+              <ArrowRight size={16} className="ml-auto text-faint" />
+            </Link>
           </section>
         </>
       )}

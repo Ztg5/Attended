@@ -16,7 +16,6 @@ import {
   type Record2,
 } from "./stats";
 import { getChecklist } from "./collection";
-import { getPlayersList } from "./players";
 
 export type FriendStatus = "self" | "friends" | "incoming" | "outgoing" | "none";
 
@@ -135,7 +134,6 @@ export interface Profile {
     stats: ProfileStats;
     favorites: GameLite[];
     collection: CollectionPreview[];
-    playersSeen: number; // distinct (non-noise) players seen across attended games
     sharedCount: number; // games viewer + target both attended (0 when self)
   } | null;
 }
@@ -196,11 +194,10 @@ export async function getProfile(username: string, viewerId: string): Promise<Pr
   const canSee = status === "self" || status === "friends";
   if (!canSee) return { user, status, full: null };
 
-  const [games, favorites, checklist, playersSeen, sharedCount] = await Promise.all([
+  const [games, favorites, checklist, sharedCount] = await Promise.all([
     prisma.game.findMany({ where: attendedByUser(user.id), select: BASE_GAME_SELECT }).then((gs) => gs.map(toLite)),
     favoriteGamesOf(user.id),
     getChecklist(user.id),
-    getPlayersList(user.id).then((ps) => ps.length),
     status === "self"
       ? Promise.resolve(0)
       : prisma.game.count({ where: { AND: [attendedByUser(viewerId), attendedByUser(user.id)] } }),
@@ -214,5 +211,41 @@ export async function getProfile(username: string, viewerId: string): Promise<Pr
   };
   const collection: CollectionPreview[] = checklist.map((l) => ({ code: l.code, seen: l.seen, total: l.total }));
 
-  return { user, status, full: { stats, favorites, collection, playersSeen, sharedCount } };
+  return { user, status, full: { stats, favorites, collection, sharedCount } };
+}
+
+// --- friends activity feed --------------------------------------------------
+
+export interface FeedItem {
+  user: UserLite;
+  game: GameLite;
+  loggedAt: Date;
+}
+
+/** How recent a game must be to count as "news" — older logs are backfilled history. */
+const FEED_GAME_WINDOW_DAYS = 30;
+
+/**
+ * Recent games your friends have logged. Ordered by when they logged it (newest first),
+ * but only games PLAYED within the last {FEED_GAME_WINDOW_DAYS} days — so a friend
+ * backfilling old attendance doesn't flood the feed, only genuinely recent outings.
+ * Never selects notes (BASE_GAME_SELECT omits them).
+ */
+export async function getFriendsFeed(viewerId: string, limit = 20): Promise<FeedItem[]> {
+  const friends = await getFriends(viewerId);
+  if (friends.length === 0) return [];
+  const byId = new Map(friends.map((f) => [f.id, f]));
+
+  const since = new Date(Date.now() - FEED_GAME_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+  const rows = await prisma.attendance.findMany({
+    where: {
+      userId: { in: friends.map((f) => f.id) },
+      game: { date: { gte: since } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: { createdAt: true, userId: true, game: { select: BASE_GAME_SELECT } },
+  });
+
+  return rows.map((r) => ({ user: byId.get(r.userId)!, game: toLite(r.game), loggedAt: r.createdAt }));
 }

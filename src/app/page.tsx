@@ -48,7 +48,7 @@ export default async function Home() {
           <ButtonLink href="/collection" variant="secondary">Collection</ButtonLink>
           <ButtonLink href="/players" variant="secondary">Players</ButtonLink>
           <ButtonLink href="/people" variant="secondary">
-            People
+            Friends
             {friendRequests > 0 && (
               <span className="tnum ml-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
                 {friendRequests}
