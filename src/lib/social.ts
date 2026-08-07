@@ -81,6 +81,29 @@ export interface SearchResult extends UserLite {
   status: FriendStatus;
 }
 
+/**
+ * The friends of `targetId`, each annotated with the VIEWER's relationship to them
+ * (so the viewer can add them). The viewer themselves is excluded. Callers must gate
+ * this behind friendship — a friends list is never shown to non-friends or on the
+ * public share page.
+ */
+export async function getFriendsOf(targetId: string, viewerId: string): Promise<SearchResult[]> {
+  const friends = await getFriends(targetId);
+  const rels = await prisma.friendship.findMany({
+    where: { OR: [{ requesterId: viewerId }, { addresseeId: viewerId }] },
+    select: { requesterId: true, addresseeId: true, status: true },
+  });
+  const statusFor = (otherId: string): FriendStatus => {
+    const f = rels.find((r) => r.requesterId === otherId || r.addresseeId === otherId);
+    if (!f) return "none";
+    if (f.status === "accepted") return "friends";
+    return f.requesterId === viewerId ? "outgoing" : "incoming";
+  };
+  return friends
+    .filter((u) => u.id !== viewerId)
+    .map((u) => ({ ...u, status: statusFor(u.id) }));
+}
+
 /** Find users by username or name (excluding the viewer), annotated with friend status. */
 export async function searchUsers(query: string, viewerId: string): Promise<SearchResult[]> {
   const q = query.trim();

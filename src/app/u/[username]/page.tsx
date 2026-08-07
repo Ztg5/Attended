@@ -94,6 +94,21 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
             </Link>
           )}
 
+          {/* Who they're friends with — deliberately discreet, and ONLY for accepted
+              friends (never non-friends, and the share page never renders this file). */}
+          {status === "friends" && (
+            <div className="mt-4 text-center">
+              <Link
+                href={`/u/${user.username}/friends`}
+                className="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-primary"
+              >
+                <Users size={15} />
+                See who {display} is friends with
+                <ArrowRight size={14} />
+              </Link>
+            </div>
+          )}
+
           {/* Favorite games */}
           <section className="mt-8">
             <h2 className="section-head mb-3">
