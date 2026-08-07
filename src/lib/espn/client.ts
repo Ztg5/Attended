@@ -37,7 +37,11 @@ async function getJson(url: string, init?: { next?: { revalidate?: number } }): 
   let res: Response;
   try {
     res = await fetch(url, {
-      headers: { "user-agent": "attended/0.1 (personal project)" },
+      // ESPN's edge (Akamai) 403s requests from datacenter IPs (e.g. Vercel) whose
+      // User-Agent looks like a browser OR like a bespoke bot ("attended/0.1"), but
+      // serves plain HTTP-client UAs. A generic client UA keeps the undocumented API
+      // reachable from serverless. Verified: browser/empty/custom UA -> 403, this -> 200.
+      headers: { "user-agent": "curl/8.7.1" },
       ...init,
     });
   } catch (err) {

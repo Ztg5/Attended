@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireUserId } from "@/lib/session";
 import { buildTeamResolver } from "@/lib/espn/teams";
 import { matchRow, MatchResult, SeedRow } from "@/lib/matching";
-import { LeagueCode, fetchSummary } from "@/lib/espn/client";
+import { LeagueCode, fetchSummary, EspnError } from "@/lib/espn/client";
 import { syncGamePlayers } from "@/lib/players";
 import { lookupVenueCoords } from "@/lib/venue-coords";
 
@@ -73,7 +73,18 @@ export async function previewMatch(
   const home = await prisma.team.findUnique({ where: { id: homeTeamId } });
   if (!home) return { verdict: "no_match", reasons: ["Team not found."], match: null, duplicateGameId: null };
 
-  const result = await runMatch(leagueCode as LeagueCode, home.nickname, date);
+  // ESPN's undocumented API can be unreachable (e.g. it 403s some datacenter IPs).
+  // Degrade to a friendly message instead of crashing the page — see client.ts.
+  let result: MatchResult;
+  try {
+    result = await runMatch(leagueCode as LeagueCode, home.nickname, date);
+  } catch (e) {
+    const msg =
+      e instanceof EspnError
+        ? "Couldn't reach ESPN just now. Give it a moment and try again."
+        : "Something went wrong looking up this game. Try again.";
+    return { verdict: "no_match", reasons: [msg], match: null, duplicateGameId: null };
+  }
 
   if (!result.event) {
     return { verdict: "no_match", reasons: result.reasons, match: null, duplicateGameId: null };
