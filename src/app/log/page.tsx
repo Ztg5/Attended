@@ -6,7 +6,8 @@ import type { ScheduleTeamOpt } from "../schedule/page";
 
 export const dynamic = "force-dynamic";
 
-export default async function LogPage() {
+export default async function LogPage({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {
+  const initialMode = (await searchParams).mode === "single" ? "single" : "schedule";
   const teams = await prisma.team.findMany({
     include: { league: true },
     orderBy: { name: "asc" },
@@ -30,9 +31,9 @@ export default async function LogPage() {
         <BackLink />
       </div>
 
-      <PageMasthead title="Add games" />
+      <PageMasthead title="Log games" />
 
-      <LogTabs teamsByLeague={teamsByLeague} />
+      <LogTabs teamsByLeague={teamsByLeague} initialMode={initialMode} />
     </main>
   );
 }

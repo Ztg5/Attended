@@ -55,7 +55,7 @@ export default async function Home() {
               </span>
             )}
           </ButtonLink>
-          <ButtonLink href="/log" variant="primary">Log a game</ButtonLink>
+          <ButtonLink href="/log" variant="primary">Log games</ButtonLink>
           <UserMenu />
           </div>
         </div>

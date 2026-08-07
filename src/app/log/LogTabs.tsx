@@ -6,35 +6,45 @@ import { LogForm } from "./LogForm";
 import { ScheduleForm } from "../schedule/ScheduleForm";
 import type { ScheduleTeamOpt } from "../schedule/page";
 
-type Mode = "single" | "schedule";
+export type Mode = "single" | "schedule";
 
-/** Two ways to add games: one specific game, or many at once from a team's schedule. */
-export function LogTabs({ teamsByLeague }: { teamsByLeague: Record<string, ScheduleTeamOpt[]> }) {
-  const [mode, setMode] = useState<Mode>("single");
+/**
+ * Two ways to add games. The season batch-add leads — for most people (especially a
+ * new account backfilling their history) checking games off a schedule is far faster
+ * than logging them one at a time, so it's first and selected by default.
+ */
+export function LogTabs({
+  teamsByLeague,
+  initialMode = "schedule",
+}: {
+  teamsByLeague: Record<string, ScheduleTeamOpt[]>;
+  initialMode?: Mode;
+}) {
+  const [mode, setMode] = useState<Mode>(initialMode);
 
   return (
     <div>
       <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <OptionCard
-          active={mode === "single"}
-          onClick={() => setMode("single")}
-          icon={<Search size={16} />}
-          title="One game"
-          desc="Pick the home team and date — I'll pull the matchup and result from ESPN."
-        />
-        <OptionCard
           active={mode === "schedule"}
           onClick={() => setMode("schedule")}
           icon={<CalendarRange size={16} />}
           title="A whole season"
-          desc="Browse a team's schedule and check off every game you attended at once."
+          desc="The fast way — pick a team and check off every game you were at, right from its schedule."
+        />
+        <OptionCard
+          active={mode === "single"}
+          onClick={() => setMode("single")}
+          icon={<Search size={16} />}
+          title="One game"
+          desc="Know the date? Add a single game and we'll pull the matchup and result."
         />
       </div>
 
-      {mode === "single" ? (
-        <LogForm teamsByLeague={teamsByLeague} />
-      ) : (
+      {mode === "schedule" ? (
         <ScheduleForm teamsByLeague={teamsByLeague} />
+      ) : (
+        <LogForm teamsByLeague={teamsByLeague} />
       )}
     </div>
   );

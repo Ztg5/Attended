@@ -1,3 +1,4 @@
+import { ListChecks } from "lucide-react";
 import { ButtonLink } from "@/components/Button";
 import { TeamLogo } from "@/components/TeamLogo";
 import type { TeamLite } from "@/lib/stats";
@@ -14,17 +15,17 @@ export function FirstRun({ teams }: { teams: TeamLite[] }) {
   return (
     <section className="rounded-lg border border-border bg-surface px-6 py-10 text-center">
       <h2 className="text-xl font-semibold tracking-tight">Your almanac is empty</h2>
-      <p className="standfirst mx-auto mt-2 max-w-[46ch] text-[15px] leading-snug text-muted">
-        Add a game you went to — the score, venue and box score fill themselves in. You just
-        add the memory.
+      <p className="standfirst mx-auto mt-2 max-w-[48ch] text-[15px] leading-snug text-muted">
+        The fastest way to fill it: pick a team, pull up a season, and check off every game you
+        were at. Scores, venues and box scores fill themselves in — you just add the memory.
       </p>
 
-      <div className="mt-6 flex flex-wrap justify-center gap-2">
+      <div className="mt-6 flex flex-col items-center gap-3">
         <ButtonLink href="/log" variant="primary" size="lg">
-          Log your first game
+          <ListChecks size={16} /> Add games by season
         </ButtonLink>
-        <ButtonLink href="/schedule" variant="secondary" size="lg">
-          Add a whole season
+        <ButtonLink href="/log?mode=single" variant="ghost" size="sm">
+          or add one game at a time
         </ButtonLink>
       </div>
 
