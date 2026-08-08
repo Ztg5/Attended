@@ -262,10 +262,15 @@ export async function getBannerTeam(userId: string): Promise<TeamLite | null> {
 }
 
 export async function getDashboard(userId: string): Promise<DashboardData> {
-  const games = (
-    await prisma.game.findMany({ where: attendedByUser(userId), select: gameSelect(userId) })
-  ).map(toLite);
-  return computeDashboard(games, await followedTeamsOf(userId));
+  // Independent queries — run them together instead of one-then-the-other so the
+  // dashboard costs one DB round-trip's worth of latency, not two.
+  const [games, followed] = await Promise.all([
+    prisma.game
+      .findMany({ where: attendedByUser(userId), select: gameSelect(userId) })
+      .then((gs) => gs.map(toLite)),
+    followedTeamsOf(userId),
+  ]);
+  return computeDashboard(games, followed);
 }
 
 /**
