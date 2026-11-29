@@ -7,7 +7,7 @@ import { buildTeamResolver } from "@/lib/espn/teams";
 import { matchRow, MatchResult, SeedRow } from "@/lib/matching";
 import { LeagueCode, fetchSummary, EspnError } from "@/lib/espn/client";
 import { syncGamePlayers } from "@/lib/players";
-import { lookupVenueCoords } from "@/lib/venue-coords";
+import { resolveVenueCoords } from "@/lib/venue-coords";
 
 export interface PreviewTeam {
   id: number;
@@ -186,7 +186,12 @@ export async function saveLoggedGame(
 
   let venueId: number | null = null;
   if (result.venue?.espnVenueId) {
-    const coords = lookupVenueCoords(result.venue.name); // so new stadiums get a map pin
+    // Only look up coords for a venue that lacks them (curated, else city geocode).
+    const known = await prisma.venue.findUnique({
+      where: { espnVenueId: result.venue.espnVenueId },
+      select: { latitude: true },
+    });
+    const coords = known?.latitude != null ? null : await resolveVenueCoords(result.venue);
     const v = await prisma.venue.upsert({
       where: { espnVenueId: result.venue.espnVenueId },
       create: {
@@ -197,7 +202,13 @@ export async function saveLoggedGame(
         latitude: coords?.lat ?? null,
         longitude: coords?.lng ?? null,
       },
-      update: { name: result.venue.name ?? undefined, city: result.venue.city, state: result.venue.state },
+      update: {
+        name: result.venue.name ?? undefined,
+        city: result.venue.city,
+        state: result.venue.state,
+        // Heal a venue saved before it had coords (coords is null when it already has them).
+        ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
+      },
     });
     venueId = v.id;
   }

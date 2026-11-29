@@ -12,7 +12,7 @@ import {
   wentToOvertime,
 } from "@/lib/espn/client";
 import { syncGamePlayers } from "@/lib/players";
-import { lookupVenueCoords } from "@/lib/venue-coords";
+import { resolveVenueCoords } from "@/lib/venue-coords";
 
 export interface ScheduleTeamRef {
   id: number;
@@ -170,7 +170,12 @@ export async function batchAddGames(
 
     let venueId: number | null = null;
     if (event.venue.espnVenueId) {
-      const coords = lookupVenueCoords(event.venue.name);
+      // Only look up coords for a venue that lacks them (curated, else city geocode).
+      const known = await prisma.venue.findUnique({
+        where: { espnVenueId: event.venue.espnVenueId },
+        select: { latitude: true },
+      });
+      const coords = known?.latitude != null ? null : await resolveVenueCoords(event.venue);
       const v = await prisma.venue.upsert({
         where: { espnVenueId: event.venue.espnVenueId },
         create: {
@@ -181,7 +186,13 @@ export async function batchAddGames(
           latitude: coords?.lat ?? null,
           longitude: coords?.lng ?? null,
         },
-        update: { name: event.venue.name ?? undefined, city: event.venue.city, state: event.venue.state },
+        update: {
+          name: event.venue.name ?? undefined,
+          city: event.venue.city,
+          state: event.venue.state,
+          // Heal a venue saved before it had coords (coords is null when it already has them).
+          ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
+        },
       });
       venueId = v.id;
     }

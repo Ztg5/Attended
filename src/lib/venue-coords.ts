@@ -1,3 +1,5 @@
+import { stateAbbr } from "./us-states";
+
 /**
  * Curated venue coordinates. ESPN exposes no lat/long, so these are hand-set and
  * matched by a substring of the ESPN venue name. Used both by the one-time backfill
@@ -19,6 +21,17 @@ const COORDS: { match: string; lat: number; lng: number }[] = [
   { match: "Citi Field", lat: 40.7571, lng: -73.8458 }, // Mets
   { match: "Fenway Park", lat: 42.3467, lng: -71.0972 }, // Red Sox
   { match: "KeyBank Center", lat: 42.875, lng: -78.8764 }, // Sabres
+  { match: "Rogers Centre", lat: 43.6414, lng: -79.3894 }, // Blue Jays
+  { match: "SoFi Stadium", lat: 33.9535, lng: -118.3392 }, // Rams / Chargers
+  { match: "Globe Life Field", lat: 32.7473, lng: -97.0847 }, // Rangers
+  { match: "SAP Center", lat: 37.3327, lng: -121.901 }, // Sharks
+  { match: "EverBank Stadium", lat: 30.3239, lng: -81.6373 }, // Jaguars
+  { match: "Soldier Field", lat: 41.8623, lng: -87.6167 }, // Bears
+  { match: "Benchmark International Arena", lat: 27.9427, lng: -82.4518 }, // Lightning
+  { match: "Amalie Arena", lat: 27.9427, lng: -82.4518 },
+  { match: "Steinbrenner Field", lat: 27.9803, lng: -82.5067 }, // Rays 2025 (Tampa)
+  { match: "Raymond James Stadium", lat: 27.9759, lng: -82.5033 }, // Buccaneers
+  { match: "Tropicana Field", lat: 27.7683, lng: -82.6534 }, // Rays
 
   // --- likely future venues (favorite teams' opponents / iconic parks) ---
   { match: "MetLife Stadium", lat: 40.8135, lng: -74.0745 },
@@ -55,4 +68,37 @@ export function lookupVenueCoords(name: string | null | undefined): { lat: numbe
   if (!name) return null;
   const hit = COORDS.find((c) => name.includes(c.match));
   return hit ? { lat: hit.lat, lng: hit.lng } : null;
+}
+
+type GeoHit = { latitude: number; longitude: number; country_code?: string; admin1?: string };
+
+/**
+ * City-level fallback for venues missing from the curated table: geocode the ESPN
+ * city/state via Open-Meteo (free, keyless). Puts the pin on the city, which is
+ * plenty at map scale and means a new stadium is never silently pin-less.
+ * Best-effort: any failure returns null.
+ */
+async function geocodeCity(city: string, state: string | null): Promise<{ lat: number; lng: number } | null> {
+  try {
+    const url = `https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&name=${encodeURIComponent(city)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000), cache: "no-store" });
+    if (!res.ok) return null;
+    const hits: GeoHit[] = ((await res.json()) as { results?: GeoHit[] }).results ?? [];
+    const want = stateAbbr(state);
+    const inNorthAmerica = hits.filter((h) => h.country_code === "US" || h.country_code === "CA");
+    const best =
+      (want && inNorthAmerica.find((h) => stateAbbr(h.admin1) === want)) || inNorthAmerica[0] || null;
+    return best ? { lat: best.latitude, lng: best.longitude } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Curated coords if listed, else a city-level geocode. Null only if both fail. */
+export async function resolveVenueCoords(venue: {
+  name: string | null | undefined;
+  city: string | null | undefined;
+  state: string | null | undefined;
+}): Promise<{ lat: number; lng: number } | null> {
+  return lookupVenueCoords(venue.name) ?? (venue.city ? geocodeCity(venue.city, venue.state ?? null) : null);
 }
