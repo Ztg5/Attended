@@ -12,7 +12,20 @@ import Google from "next-auth/providers/google";
  */
 export const authConfig = {
   pages: { signIn: "/sign-in" },
-  providers: [Google({ allowDangerousEmailAccountLinking: true })],
+  providers: [
+    Google({
+      allowDangerousEmailAccountLinking: true,
+      // Google's discovery doc now advertises
+      // `authorization_response_iss_parameter_supported: true`, but its redirect
+      // back often omits `iss`. With discovery, oauth4webapi then rejects every
+      // callback ('response parameter "iss" (issuer) missing' → error=Configuration).
+      // Explicit endpoints make Auth.js skip discovery in the callback; the ID token
+      // is still validated against issuer https://accounts.google.com, and
+      // state + PKCE checks still apply.
+      token: "https://oauth2.googleapis.com/token",
+      userinfo: "https://openidconnect.googleapis.com/v1/userinfo",
+    }),
+  ],
   callbacks: {
     // Gate every route behind a session. The matcher already excludes /sign-in,
     // the auth API, and static assets, so anything reaching here needs a user.
