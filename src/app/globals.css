@@ -387,6 +387,33 @@
     transform-origin: left;
     animation: grow-x 900ms 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
+  /* Clip reel: on arrival the whole reel lifts once so the next clip peeks up from
+     below, then settles — the swipe, shown rather than told. */
+  .reel-nudge > section {
+    animation: reel-nudge 1300ms 1000ms cubic-bezier(0.45, 0, 0.2, 1) both;
+  }
+  @keyframes reel-nudge {
+    0%,
+    100% {
+      transform: none;
+    }
+    45% {
+      transform: translateY(-16%);
+    }
+  }
+  /* …and the hint's chevron keeps drifting upward until you swipe. */
+  .swipe-hint {
+    animation: swipe-hint 1.6s ease-in-out infinite;
+  }
+  @keyframes swipe-hint {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-5px);
+    }
+  }
   /* The standfirst — the writer's voice, in the same serif as the notes. */
   .standfirst {
     font-family: var(--font-serif);

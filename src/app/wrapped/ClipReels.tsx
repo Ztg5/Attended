@@ -58,6 +58,12 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
   const videos = useRef<(HTMLVideoElement | null)[]>([]);
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [phone] = useState(isPhone);
+  // Until the first swipe, the reel shows how: a one-time peek of the next clip and
+  // a "Swipe up" hint that stays put.
+  const [swiped, setSwiped] = useState(false);
+  useEffect(() => {
+    if (active > 0) setSwiped(true);
+  }, [active]);
   // Phones: has the shared YouTube player been tapped (so it may play sound)?
   const [ytUnlocked, setYtUnlocked] = useState(false);
 
@@ -313,7 +319,7 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
         // While a YouTube slide shows its tap window, the reel itself goes untouchable so
         // taps in the window reach the player below. (Phones won't scroll a list that
         // ignores touches, so that slide handles its own swipes meanwhile.)
-        className={`${hole ? "pointer-events-none" : ""} relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+        className={`${hole ? "pointer-events-none" : ""} ${swiped ? "" : "reel-nudge"} relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
         aria-roledescription="carousel"
         aria-label="Your year in clips"
       >
@@ -421,14 +427,21 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
                 >
                   {it.credit} <ArrowUpRight size={12} />
                 </a>
-                {k === 0 && items.length > 1 && (
-                  <p className="mt-3 text-xs text-white/60">Swipe up for the next clip</p>
-                )}
               </div>
             </section>
           );
         })}
       </div>
+
+      {/* How to get to the next clip, until you have. */}
+      {!swiped && items.length > 1 && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[oklch(0.2_0.02_258)] shadow-lg">
+            <ChevronUp size={15} strokeWidth={2.5} className="swipe-hint" aria-hidden />
+            {phone ? "Swipe up for the next clip" : "Scroll or press ↓ for the next clip"}
+          </span>
+        </div>
+      )}
 
       {/* controls: sound for all clips; up/down for mouse users */}
       <div className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2">
