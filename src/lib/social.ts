@@ -195,6 +195,42 @@ export async function getSharedGamesView(
   return { target, games, record: recordOverGames(games, followedIds) };
 }
 
+export interface UserGamesView {
+  target: UserLite;
+  status: "self" | "friends";
+  games: GameLite[];
+}
+
+/**
+ * Every game a user attended, newest first — only for accepted friends (or self). No
+ * notes: BASE_GAME_SELECT omits the Attendance join, so `notes` is always null here.
+ */
+export async function getUserGamesView(viewerId: string, username: string): Promise<UserGamesView | null> {
+  const target = await prisma.user.findUnique({
+    where: { username },
+    select: { id: true, username: true, name: true, image: true },
+  });
+  if (!target) return null;
+  const status = await friendStatus(viewerId, target.id);
+  if (status !== "self" && status !== "friends") return null;
+
+  const games = await prisma.game.findMany({
+    where: attendedByUser(target.id),
+    select: BASE_GAME_SELECT,
+    orderBy: { date: "desc" },
+  });
+  return { target, status, games: games.map(toLite) };
+}
+
+/** Ids of the viewer's accepted friends. */
+export async function getFriendIds(viewerId: string): Promise<string[]> {
+  const rows = await prisma.friendship.findMany({
+    where: { status: "accepted", OR: [{ requesterId: viewerId }, { addresseeId: viewerId }] },
+    select: { requesterId: true, addresseeId: true },
+  });
+  return rows.map((r) => (r.requesterId === viewerId ? r.addresseeId : r.requesterId));
+}
+
 async function favoriteGamesOf(userId: string): Promise<GameLite[]> {
   const rows = await prisma.attendance.findMany({
     where: { userId, favoritedAt: { not: null } },

@@ -4,6 +4,7 @@ import { Trophy, Timer, MapPin } from "lucide-react";
 import { BackLink } from "@/components/BackLink";
 import { prisma } from "@/lib/db";
 import { requireUserId } from "@/lib/session";
+import { getFriendIds } from "@/lib/social";
 import { parseSummary, extractSummary, type LineScore, type TeamLeaders } from "@/lib/summary";
 import { getGamePlayers, statLabel, headlineStats, type GamePlayerLine } from "@/lib/players";
 import { stateAbbr } from "@/lib/us-states";
@@ -19,6 +20,7 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
   if (!Number.isFinite(gameId)) notFound();
 
   const userId = await requireUserId();
+  const friendIds = await getFriendIds(userId);
   const g = await prisma.game.findUnique({
     where: { id: gameId },
     include: {
@@ -26,20 +28,26 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
       homeTeam: true,
       awayTeam: true,
       venue: true,
-      // Notes are private (only the current user's is shown). Other attendees are
-      // listed by name only — never their notes.
+      // Only the viewer's own attendance and their accepted friends' are loaded. Notes
+      // are selected ONLY on the viewer's own row (below) — never another user's.
       attendances: {
-        select: { notes: true, favoritedAt: true, user: { select: { id: true, name: true, username: true, email: true } } },
+        where: { userId: { in: [userId, ...friendIds] } },
+        select: { userId: true, user: { select: { name: true, username: true } } },
       },
     },
   });
-  if (!g) notFound();
+  // Access: the viewer attended it, or an accepted friend did. Otherwise it's a 404 —
+  // indistinguishable from a game that doesn't exist.
+  if (!g || g.attendances.length === 0) notFound();
 
-  const mine = g.attendances.find((a) => a.user.id === userId);
+  const mine = await prisma.attendance.findUnique({
+    where: { userId_gameId: { userId, gameId } },
+    select: { notes: true, favoritedAt: true },
+  });
   const myNote = mine?.notes ?? null;
   const alsoAttended = g.attendances
-    .filter((a) => a.user.id !== userId)
-    .map((a) => ({ name: a.user.name ?? a.user.email ?? "Someone", username: a.user.username }));
+    .filter((a) => a.userId !== userId)
+    .map((a) => ({ name: a.user.name ?? (a.user.username ? `@${a.user.username}` : "A friend"), username: a.user.username }));
 
   const summary = extractSummary(g.detailsJson);
   const parsed = summary ? parseSummary(summary, g.league.code) : null;
@@ -120,7 +128,7 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
 
       {alsoAttended.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-surface px-5 py-3 text-sm text-muted">
-          <span className="standfirst text-sm italic text-faint">Also attended by</span>
+          <span className="standfirst text-sm italic text-faint">{mine ? "Also attended by" : "Attended by"}</span>
           {alsoAttended.map((a, i) => (
             <span key={i} className="font-medium text-ink">
               {a.username ? (
@@ -143,7 +151,7 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
 
       {players.length > 0 && (
         <section>
-          <SectionHeading>Who you saw</SectionHeading>
+          <SectionHeading>{mine ? "Who you saw" : "Players"}</SectionHeading>
           <div className="grid gap-3 sm:grid-cols-2">
             <PlayerColumn abbr={g.awayTeam?.abbreviation ?? "AWAY"} players={awayPlayers} leagueCode={g.league.code} />
             <PlayerColumn abbr={g.homeTeam?.abbreviation ?? "HOME"} players={homePlayers} leagueCode={g.league.code} />

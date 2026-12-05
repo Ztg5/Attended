@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Users, Lock, ArrowRight, UsersRound } from "lucide-react";
+import { Users, Lock, ArrowRight, UsersRound, ListOrdered } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireUserId } from "@/lib/session";
 import { getProfile } from "@/lib/social";
@@ -78,6 +78,19 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
             <Stat label="Record attending" value={rec(full.stats.record.wins, full.stats.record.losses, full.stats.record.ties)} />
             <Stat label="Venues" value={full.stats.venuesVisited} />
           </section>
+
+          {/* Every game they've attended — each row opens its box score. */}
+          <Link
+            href={`/u/${user.username}/games`}
+            className="mt-4 flex items-center gap-3 rounded-lg border border-border bg-surface px-5 py-4 transition-colors hover:bg-surface-2"
+          >
+            <ListOrdered size={18} className="text-primary" />
+            <span className="text-sm">
+              See all <span className="tnum font-semibold">{full.stats.totalGames}</span> game
+              {full.stats.totalGames === 1 ? "" : "s"} {status === "self" ? "you've" : `${display} has`} attended
+            </span>
+            <ArrowRight size={16} className="ml-auto text-faint" />
+          </Link>
 
           {/* Shared games */}
           {status === "friends" && full.sharedCount > 0 && (
