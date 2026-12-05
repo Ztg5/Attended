@@ -2,16 +2,21 @@ import { prisma } from "@/lib/db";
 import { BackLink } from "@/components/BackLink";
 import { PageMasthead } from "@/components/PageMasthead";
 import { LogTabs } from "./LogTabs";
+import { requireUserId } from "@/lib/session";
 import type { ScheduleTeamOpt } from "../schedule/page";
 
 export const dynamic = "force-dynamic";
 
 export default async function LogPage({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {
   const initialMode = (await searchParams).mode === "single" ? "single" : "schedule";
-  const teams = await prisma.team.findMany({
-    include: { league: true },
-    orderBy: { name: "asc" },
-  });
+  const userId = await requireUserId();
+  const [teams, attendedCount] = await Promise.all([
+    prisma.team.findMany({
+      include: { league: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.attendance.count({ where: { userId } }),
+  ]);
 
   const teamsByLeague: Record<string, ScheduleTeamOpt[]> = {};
   for (const t of teams) {
@@ -33,7 +38,7 @@ export default async function LogPage({ searchParams }: { searchParams: Promise<
 
       <PageMasthead title="Log games" />
 
-      <LogTabs teamsByLeague={teamsByLeague} initialMode={initialMode} />
+      <LogTabs teamsByLeague={teamsByLeague} initialMode={initialMode} attendedCount={attendedCount} />
     </main>
   );
 }

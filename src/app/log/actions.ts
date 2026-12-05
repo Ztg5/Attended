@@ -10,6 +10,7 @@ import { syncGamePlayers } from "@/lib/players";
 import { syncGameMoments } from "@/lib/moments";
 import { syncGameClips } from "@/lib/league-clips";
 import { resolveVenueCoords } from "@/lib/venue-coords";
+import { collectionSnapshot, ticketStats, type TicketStats } from "@/lib/ticket-stats";
 
 export interface PreviewTeam {
   id: number;
@@ -17,6 +18,8 @@ export interface PreviewTeam {
   name: string;
   abbreviation: string;
   logoUrl: string | null;
+  /** ESPN primary color, bare hex ("00338d") — a data accent on the ticket. */
+  color: string | null;
 }
 
 export interface MatchPreview {
@@ -112,7 +115,7 @@ export async function previewMatch(
   const dup = existing && existing.attendances.length > 0 ? { id: existing.id } : null;
 
   const toPreviewTeam = (t: typeof home | null): PreviewTeam | null =>
-    t ? { id: t.id, nickname: t.nickname, name: t.name, abbreviation: t.abbreviation, logoUrl: t.logoUrl } : null;
+    t ? { id: t.id, nickname: t.nickname, name: t.name, abbreviation: t.abbreviation, logoUrl: t.logoUrl, color: t.primaryColor } : null;
 
   return {
     verdict: "matched",
@@ -139,6 +142,8 @@ export interface SaveResult {
   ok: boolean;
   message: string;
   gameId?: number;
+  /** What this save added to the collection — drives the ticket stamp + milestones. */
+  ticket?: TicketStats;
 }
 
 /**
@@ -160,6 +165,7 @@ export async function saveLoggedGame(
   if (!home || !league) return { ok: false, message: "Team or league not found." };
 
   const result = await runMatch(leagueCode as LeagueCode, home.nickname, date);
+  const before = await collectionSnapshot(userId);
   const noteVal = note.trim() || null;
 
   // If this real-world game already exists (someone logged it, or you did), don't
@@ -175,7 +181,7 @@ export async function saveLoggedGame(
       await prisma.attendance.create({ data: { userId, gameId: existing.id, notes: noteVal } });
       revalidatePath("/");
       revalidatePath("/games");
-      return { ok: true, gameId: existing.id, message: "Added to your log." };
+      return { ok: true, gameId: existing.id, message: "Added to your log.", ticket: await ticketStats(userId, before) };
     }
   }
 
@@ -275,6 +281,7 @@ export async function saveLoggedGame(
   return {
     ok: true,
     gameId: game.id,
+    ticket: await ticketStats(userId, before),
     message:
       status === "pending"
         ? "Saved as pending — refresh it after the game ends."

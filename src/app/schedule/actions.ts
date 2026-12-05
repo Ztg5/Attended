@@ -15,12 +15,14 @@ import { syncGamePlayers } from "@/lib/players";
 import { syncGameMoments } from "@/lib/moments";
 import { syncGameClips } from "@/lib/league-clips";
 import { resolveVenueCoords } from "@/lib/venue-coords";
+import { collectionSnapshot, ticketStats, type TicketStats } from "@/lib/ticket-stats";
 
 export interface ScheduleTeamRef {
   id: number;
   name: string;
   abbreviation: string;
   logoUrl: string | null;
+  color: string | null;
 }
 
 export interface ScheduleGameItem {
@@ -53,7 +55,7 @@ export async function getTeamSchedule(
 
   const dbTeams = await prisma.team.findMany({
     where: { leagueId: league.id },
-    select: { id: true, espnTeamId: true, name: true, abbreviation: true, logoUrl: true },
+    select: { id: true, espnTeamId: true, name: true, abbreviation: true, logoUrl: true, primaryColor: true },
   });
   const teamByEspn = new Map(dbTeams.map((t) => [t.espnTeamId, t]));
 
@@ -68,7 +70,9 @@ export async function getTeamSchedule(
   const toRef = (espnId: string | null): ScheduleTeamRef | null => {
     if (!espnId) return null;
     const t = teamByEspn.get(espnId);
-    return t ? { id: t.id, name: t.name, abbreviation: t.abbreviation, logoUrl: t.logoUrl } : null;
+    return t
+      ? { id: t.id, name: t.name, abbreviation: t.abbreviation, logoUrl: t.logoUrl, color: t.primaryColor }
+      : null;
   };
 
   return events
@@ -122,6 +126,8 @@ export interface BatchAddResult {
   added: number;
   skipped: number;
   message: string;
+  /** What the batch added to the collection — drives the ticket stack + milestones. */
+  ticket?: TicketStats;
 }
 
 /** Find-or-create a Game + Attendance for each selected event. Mirrors log/actions.ts. */
@@ -141,6 +147,7 @@ export async function batchAddGames(
   const events = await fetchTeamScheduleCached(leagueCode as LeagueCode, espnTeamId, season);
   const selected = events.filter((e) => espnEventIds.includes(e.espnEventId));
 
+  const before = await collectionSnapshot(userId);
   const playerCache = new Map<string, number>();
   let added = 0;
   let skipped = 0;
@@ -253,6 +260,7 @@ export async function batchAddGames(
     ok: true,
     added,
     skipped,
+    ticket: added > 0 ? await ticketStats(userId, before) : undefined,
     message:
       added > 0
         ? `Added ${added} game${added === 1 ? "" : "s"}${skipped ? ` (${skipped} already logged)` : ""}.`

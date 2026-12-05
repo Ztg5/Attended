@@ -16,9 +16,11 @@ export type Mode = "single" | "schedule";
 export function LogTabs({
   teamsByLeague,
   initialMode = "schedule",
+  attendedCount = 0,
 }: {
   teamsByLeague: Record<string, ScheduleTeamOpt[]>;
   initialMode?: Mode;
+  attendedCount?: number;
 }) {
   const [mode, setMode] = useState<Mode>(initialMode);
 
@@ -42,9 +44,9 @@ export function LogTabs({
       </div>
 
       {mode === "schedule" ? (
-        <ScheduleForm teamsByLeague={teamsByLeague} />
+        <ScheduleForm teamsByLeague={teamsByLeague} attendedCount={attendedCount} />
       ) : (
-        <LogForm teamsByLeague={teamsByLeague} />
+        <LogForm teamsByLeague={teamsByLeague} attendedCount={attendedCount} />
       )}
     </div>
   );

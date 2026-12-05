@@ -1,14 +1,34 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { ArrowLeft, Check, ListChecks, PlusCircle, Trophy } from "lucide-react";
+import { ArrowLeft, Check, ListChecks, PlusCircle, Scissors, Trophy } from "lucide-react";
 import { TeamPicker } from "@/components/TeamPicker";
 import { TeamLogo } from "@/components/TeamLogo";
 import { Button, ButtonLink } from "@/components/Button";
-import { getTeamSchedule, batchAddGames, type ScheduleGameItem } from "./actions";
+import { Ticket, TicketMilestones, buzz, type TicketGame, type TicketPhase } from "@/components/Ticket";
+import { getTeamSchedule, batchAddGames, type BatchAddResult, type ScheduleGameItem } from "./actions";
 import type { ScheduleTeamOpt } from "./page";
 
 const LEAGUES = ["NFL", "MLB", "NBA", "NHL"] as const;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Tickets shown in the dealt pile; the rest are summarized as "+N more". */
+const PILE = 3;
+/** Stub fall + stagger across the pile, so every stub is gone before the stamps land. */
+const TEAR_MS = 640 + (PILE - 1) * 90;
+
+function toTicketGame(league: string, g: ScheduleGameItem): TicketGame {
+  return {
+    league,
+    date: g.dateIso.slice(0, 10),
+    venueName: g.venueName,
+    away: g.awayTeam,
+    home: g.homeTeam,
+    awayScore: g.awayScore,
+    homeScore: g.homeScore,
+    isPostseason: g.isPostseason,
+    postseasonRound: g.postseasonRound,
+  };
+}
 
 function seasonOptions(): number[] {
   const max = new Date().getFullYear() + 1; // include the upcoming season
@@ -16,7 +36,13 @@ function seasonOptions(): number[] {
   return Array.from({ length: max - min + 1 }, (_, i) => max - i);
 }
 
-export function ScheduleForm({ teamsByLeague }: { teamsByLeague: Record<string, ScheduleTeamOpt[]> }) {
+export function ScheduleForm({
+  teamsByLeague,
+  attendedCount = 0,
+}: {
+  teamsByLeague: Record<string, ScheduleTeamOpt[]>;
+  attendedCount?: number;
+}) {
   const [league, setLeague] = useState<string>("NFL");
   const [teamId, setTeamId] = useState<number | null>(null);
   const [season, setSeason] = useState(new Date().getFullYear());
@@ -24,14 +50,18 @@ export function ScheduleForm({ teamsByLeague }: { teamsByLeague: Record<string, 
   const [schedule, setSchedule] = useState<ScheduleGameItem[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ added: number; skipped: number; message: string } | null>(null);
+  const [result, setResult] = useState<BatchAddResult | null>(null);
   const [pending, start] = useTransition();
+  // The ticket pile: the selected games dealt out as tickets, torn together to save.
+  const [dealt, setDealt] = useState<ScheduleGameItem[] | null>(null);
+  const [phase, setPhase] = useState<TicketPhase>("ready");
+  const [count, setCount] = useState(attendedCount);
 
   // The schedule list can leave the page scrolled far down; when we switch to the
   // success screen or load a new schedule, jump back to the top.
   useEffect(() => {
-    if (result || schedule) window.scrollTo({ top: 0 });
-  }, [result, schedule]);
+    if (result || schedule || dealt) window.scrollTo({ top: 0 });
+  }, [result, schedule, dealt]);
 
   const teams = teamsByLeague[league] ?? [];
   const team = teams.find((t) => t.id === teamId) ?? null;
@@ -66,19 +96,42 @@ export function ScheduleForm({ teamsByLeague }: { teamsByLeague: Record<string, 
     });
   }
 
+  /** Step 1: deal the selected games out as tickets. */
   function addSelected() {
-    if (!team || selected.size === 0) return;
+    if (!schedule || selected.size === 0) return;
+    setError(null);
+    setPhase("ready");
+    setDealt(schedule.filter((g) => selected.has(g.espnEventId)));
+  }
+
+  /** Step 2: tear every stub — the save runs while they fall, then the stamps land. */
+  function tearAll() {
+    if (!team || !dealt || phase !== "ready") return;
+    setPhase("tearing");
+    buzz(12);
     start(async () => {
-      const r = await batchAddGames(league, team.espnTeamId, season, [...selected]);
-      if (r.ok) setResult(r);
-      else setError(r.message);
+      const [r] = await Promise.all([
+        batchAddGames(league, team.espnTeamId, season, dealt.map((g) => g.espnEventId)),
+        sleep(TEAR_MS),
+      ]);
+      if (r.ok) {
+        setResult(r);
+        setPhase("stamped");
+        buzz([8, 60, 16]);
+      } else {
+        setPhase("ready");
+        setError(r.message);
+      }
     });
   }
 
   function reset() {
+    if (result?.ticket) setCount(result.ticket.gameNumber);
     setSchedule(null);
     setSelected(new Set());
     setResult(null);
+    setDealt(null);
+    setPhase("ready");
     setError(null);
   }
 
@@ -88,19 +141,93 @@ export function ScheduleForm({ teamsByLeague }: { teamsByLeague: Record<string, 
     setError(null);
   }
 
-  // --- success state ---
-  if (result) {
+  // --- ticket pile: confirm (tear) → stamped ---
+  if (dealt) {
+    const stamped = phase === "stamped" && result != null;
+    const pile = dealt.slice(-PILE).reverse(); // most recent on top
+    const more = dealt.length - pile.length;
+    const n = dealt.length;
     return (
-      <div className="rounded-lg border border-border bg-surface px-5 py-10 text-center">
-        <Check size={32} className="mx-auto mb-3" style={{ color: "var(--win)" }} />
-        <p className="font-medium">{result.message}</p>
-        <div className="mt-5 flex justify-center gap-2">
-          <Button variant="primary" onClick={reset}>
-            <PlusCircle size={15} /> Add another team
-          </Button>
-          <ButtonLink href="/games" variant="secondary">
-            View game log
-          </ButtonLink>
+      <div>
+        <p className="mb-3 text-sm text-muted" aria-live="polite">
+          {stamped ? (
+            <span className="font-medium text-ink">
+              {result.added > 0 ? (
+                <>
+                  <span className="tnum">{result.added}</span> ticket{result.added === 1 ? "" : "s"} added
+                  {result.ticket ? (
+                    <>
+                      {" "}· you&apos;re at <span className="tnum">{result.ticket.gameNumber}</span> games.
+                    </>
+                  ) : (
+                    "."
+                  )}
+                </>
+              ) : (
+                result.message
+              )}
+            </span>
+          ) : phase === "tearing" ? (
+            "Checking you in…"
+          ) : (
+            <>
+              {n} ticket{n === 1 ? "" : "s"} for the {team?.nickname ?? team?.name} · {season}. Tear to log {n === 1 ? "it" : "them"}.
+            </>
+          )}
+        </p>
+
+        <div className="flex flex-col gap-2.5">
+          {pile.map((g, i) => (
+            <Ticket
+              key={g.espnEventId}
+              compact={n > 1}
+              game={toTicketGame(league, g)}
+              phase={stamped ? "stamped" : phase}
+              serial={count + dealt.indexOf(g) + 1}
+              onTear={tearAll}
+              className="ticket-deal"
+              style={
+                {
+                  "--i": i,
+                  "--r": `${i % 2 ? 1.2 : -1.2}deg`,
+                  "--tear-delay": `${i * 90}ms`,
+                  "--stamp-delay": `${i * 120}ms`,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+          {more > 0 && (
+            <p className="ticket-deal tnum px-1 text-xs text-muted" style={{ "--i": pile.length } as React.CSSProperties}>
+              + {more} more ticket{more === 1 ? "" : "s"} in the pile
+            </p>
+          )}
+        </div>
+
+        {stamped && result.ticket && <TicketMilestones milestones={result.ticket.milestones} delay={pile.length * 120} />}
+
+        {error && <p className="mt-3 text-sm" style={{ color: "var(--loss)" }}>{error}</p>}
+
+        <div className="mt-5 flex items-center gap-2">
+          {stamped ? (
+            <>
+              <Button variant="primary" size="lg" onClick={reset}>
+                <PlusCircle size={15} /> Add another team
+              </Button>
+              <ButtonLink href="/games" variant="secondary" size="lg" className="ml-auto">
+                View game log
+              </ButtonLink>
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" size="lg" onClick={() => setDealt(null)} disabled={phase !== "ready"}>
+                <ArrowLeft size={15} /> Back
+              </Button>
+              <Button variant="primary" size="lg" className="ml-auto" onClick={tearAll} disabled={phase !== "ready"}>
+                <Scissors size={15} />{" "}
+                {phase === "tearing" ? "Checking you in…" : n === 1 ? "Tear ticket" : `Tear all ${n}`}
+              </Button>
+            </>
+          )}
         </div>
       </div>
     );
