@@ -29,6 +29,8 @@ export interface GameLite {
   id: number;
   date: string; // YYYY-MM-DD
   leagueCode: string;
+  /** ESPN event id — for linking out to ESPN (recap, gamecast). */
+  espnEventId: string | null;
   seasonYear: number;
   home: TeamLite | null;
   away: TeamLite | null;
@@ -99,6 +101,7 @@ export function toLite(g: any): GameLite {
     id: g.id,
     date: g.date.toISOString().slice(0, 10),
     leagueCode: g.league.code,
+    espnEventId: g.espnEventId ?? null,
     seasonYear: g.seasonYear,
     home: t(g.homeTeam),
     away: t(g.awayTeam),
@@ -132,6 +135,7 @@ export const teamSelect = {
 // for other users' games, where notes must not be selected/exposed.
 export const BASE_GAME_SELECT = {
   id: true,
+  espnEventId: true,
   date: true,
   seasonYear: true,
   homeTeamId: true,

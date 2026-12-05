@@ -7,6 +7,8 @@ import { buildTeamResolver } from "@/lib/espn/teams";
 import { matchRow, MatchResult, SeedRow } from "@/lib/matching";
 import { LeagueCode, fetchSummary, EspnError } from "@/lib/espn/client";
 import { syncGamePlayers } from "@/lib/players";
+import { syncGameMoments } from "@/lib/moments";
+import { syncGameClips } from "@/lib/league-clips";
 import { resolveVenueCoords } from "@/lib/venue-coords";
 
 export interface PreviewTeam {
@@ -263,6 +265,8 @@ export async function saveLoggedGame(
     } catch {
       /* player extraction is best-effort */
     }
+    await syncGameMoments(game.id, leagueCode, summary).catch(() => null);
+    await syncGameClips(game.id);
   }
 
   revalidatePath("/");

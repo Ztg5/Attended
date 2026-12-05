@@ -11,6 +11,7 @@ import { RecordsCarousel } from "@/components/RecordsCarousel";
 import { FavoritePrompt } from "@/components/FavoritePrompt";
 import { SectionHeader } from "@/components/SectionHeader";
 import { FirstRun } from "@/components/FirstRun";
+import { defaultWrappedYear, isWrappedSeason } from "@/lib/wrapped";
 
 // Render on demand (not prerendered at build) so deploys never depend on the DB
 // being reachable. Queries are trimmed (see stats.ts) so per-request cost is small.
@@ -70,6 +71,20 @@ export default async function Home() {
         <FirstRun teams={d.followed.map((f) => f.team)} />
       ) : (
         <>
+      {isWrappedSeason() && (
+        <Link
+          href="/wrapped"
+          className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 transition-colors hover:bg-surface-2"
+        >
+          <span>
+            <span className="block font-semibold">
+              Your <span className="tnum">{defaultWrappedYear()}</span> Wrapped is here
+            </span>
+            <span className="standfirst block text-sm text-muted">The year in the stands, by the numbers.</span>
+          </span>
+          <span className="shrink-0 text-sm font-medium text-primary">Open →</span>
+        </Link>
+      )}
       {d.favoritesCount === 0 && <FavoritePrompt />}
 
       {/* Headline band — a scoreboard strip. The record leads (the anchor);

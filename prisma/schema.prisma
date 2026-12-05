@@ -183,6 +183,11 @@ model Game {
   wentToOvertime  Boolean @default(false)
   attendance      Int?
   detailsJson     Json? // raw-ish ESPN blob: line scores, broadcast, weather, notes
+  // Small extract of detailsJson (recap headline, photo, key play) — see src/lib/moments.ts.
+  // Lets Wrapped / game pages show moments without loading the multi-MB blob.
+  moments         Json?
+  // Short league highlight clips (MLB / NHL APIs) — see src/lib/league-clips.ts.
+  clips           Json?
 
   // Provenance / review bookkeeping
   claimedResult String? // the CSV's claimed_result, kept for auditing

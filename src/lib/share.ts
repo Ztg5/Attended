@@ -59,3 +59,16 @@ export const getShareView = cache(async (token: string): Promise<ShareView | nul
     bannerTeam,
   };
 });
+
+/**
+ * The owner behind a share token, for the shared Wrapped (/s/<token>/wrapped).
+ * Same opt-in as the profile share: no token, no Wrapped. Null if unknown.
+ */
+export const getShareOwner = cache(async (token: string) => {
+  const clean = token?.trim();
+  if (!clean) return null;
+  return prisma.user.findUnique({
+    where: { shareToken: clean },
+    select: { id: true, username: true, name: true },
+  });
+});

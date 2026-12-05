@@ -19,6 +19,8 @@
     "backfill:summaries": "tsx --env-file=.env scripts/backfill-summaries.ts",
     "backfill:players": "tsx --env-file=.env scripts/backfill-players.ts",
     "backfill:mvp": "tsx --env-file=.env scripts/backfill-mvp.ts",
+    "backfill:moments": "tsx --env-file=.env scripts/backfill-moments.ts",
+    "backfill:clips": "tsx --env-file=.env scripts/backfill-clips.ts",
     "migrate:multiuser": "tsx --env-file=.env scripts/migrate-multiuser.ts"
   },
   "dependencies": {
