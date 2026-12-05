@@ -91,13 +91,19 @@ export function youtubeId(embed: string | null | undefined): string | null {
  * A YouTube embed URL. `ambient`: muted, looping, no controls — a moving picture
  * (reels, slide backgrounds). `enablejsapi` lets the page mute/unmute it.
  */
-export function youtubeSrc(id: string, { ambient = false, muted = true, autoplay = true } = {}): string {
+export function youtubeSrc(
+  id: string,
+  { ambient = false, muted = true, autoplay = true, loop }: { ambient?: boolean; muted?: boolean; autoplay?: boolean; loop?: boolean } = {}
+): string {
+  loop ??= ambient;
   const q = new URLSearchParams({ playsinline: "1", rel: "0", modestbranding: "1", enablejsapi: "1" });
   if (autoplay) q.set("autoplay", "1");
   if (ambient) {
     q.set("controls", "0");
-    q.set("loop", "1");
-    q.set("playlist", id); // YouTube only loops a single video as a playlist of one
+    if (loop) {
+      q.set("loop", "1");
+      q.set("playlist", id); // YouTube only loops a single video as a playlist of one
+    }
     q.set("disablekb", "1");
     q.set("iv_load_policy", "3");
   }
@@ -105,9 +111,9 @@ export function youtubeSrc(id: string, { ambient = false, muted = true, autoplay
   return `https://www.youtube-nocookie.com/embed/${id}?${q}`;
 }
 
-/** Tell an embedded YouTube player to do something (mute / unMute / playVideo / pauseVideo). */
-export function youtubeCommand(frame: HTMLIFrameElement | null, func: string) {
-  frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
+/** Tell an embedded YouTube player to do something (mute / unMute / playVideo / loadVideoById …). */
+export function youtubeCommand(frame: HTMLIFrameElement | null, func: string, args: unknown[] = []) {
+  frame?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), "*");
 }
 
 /**

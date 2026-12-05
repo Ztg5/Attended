@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, ChevronDown, ChevronUp, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ArrowUpRight, ChevronDown, ChevronUp, Play, Volume2, VolumeX } from "lucide-react";
 import { ClipVideo, YouTubeFrame, youtubeCommand, youtubeId, youtubeSrc } from "./Media";
 
 export interface ReelItem {
@@ -23,12 +23,24 @@ export interface ReelItem {
   teamName: string | null;
 }
 
+const isPhone = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+
+// A see-through window in the middle of a full-size layer (the slit-polygon trick):
+// taps there fall through to the YouTube player underneath, everywhere else they
+// hit the layer (swipes scroll the reel, taps turn the page).
+const HOLE: CSSProperties = {
+  clipPath: "polygon(0% 0%, 0% 100%, 25% 100%, 25% 40%, 75% 40%, 75% 60%, 25% 60%, 25% 100%, 100% 100%, 100% 0%)",
+};
+
 /**
  * "Your year in clips": short highlights, reels-style. Swipe (or scroll / ↑↓) up
  * through them; the one on screen loops with sound on, one tap on the speaker mutes
- * all of them. Only the visible clip (and its neighbors) load. Clips we can only
- * show in the league's / ESPN's / YouTube's own player play in that player; YouTube
- * ones loop like the rest (the sound button drives them too).
+ * all of them. Only the visible clip (and its neighbors) load.
+ *
+ * YouTube clips share ONE player that sits under the reel and swaps videos as you
+ * swipe. Phones only let a YouTube player make sound after a tap on the player
+ * itself, so there the first one shows "Tap for sound" over a hole in the reel; once
+ * tapped, that same player keeps sound for every YouTube clip after it.
  *
  * Taps on the clip itself still turn the Wrapped page (left third back, rest on),
  * the same as every other slide.
@@ -45,6 +57,9 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
   const [muted, setMuted] = useState(false);
   const videos = useRef<(HTMLVideoElement | null)[]>([]);
   const frame = useRef<HTMLIFrameElement | null>(null);
+  const [phone] = useState(isPhone);
+  // Phones: has the shared YouTube player been tapped (so it may play sound)?
+  const [ytUnlocked, setYtUnlocked] = useState(false);
 
   // Which clip is on screen.
   useEffect(() => {
@@ -89,6 +104,103 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- muted handled below
   }, [active]);
 
+  // --- the shared YouTube player ------------------------------------------------
+  const cur = items[Math.min(active, items.length - 1)];
+  const curYt = youtubeId(cur?.embed);
+  const curTall = !!curYt && !!cur?.vertical;
+  // The player is created once, with the first YouTube clip; later ones load into it.
+  const [firstYt] = useState(() => all.map((it) => youtubeId(it.embed)).find(Boolean) ?? null);
+  const loadedId = useRef<string | null>(firstYt);
+  const ready = useRef(false);
+  const ytSound = () => !muted && (!phone || ytUnlocked);
+
+  // What it's doing: the clip's poster covers it until it really plays; if it won't
+  // start, it retries muted, and failing that the player itself takes the tap.
+  const [ytPlaying, setYtPlaying] = useState(false);
+  const [ytStalled, setYtStalled] = useState(false);
+  const ytState = useRef(-1);
+  const ytTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const clearYtTimers = () => {
+    ytTimers.current.forEach(clearTimeout);
+    ytTimers.current = [];
+  };
+  const going = () => ytState.current === 1 || ytState.current === 3;
+  const onYtState = (st: number) => {
+    ytState.current = st;
+    if (st === 1) {
+      setYtPlaying(true);
+      setYtStalled(false);
+    } else if (st === 0) {
+      // Ended: loop it like the rest.
+      youtubeCommand(frame.current, "seekTo", [0, true]);
+      youtubeCommand(frame.current, "playVideo");
+    }
+  };
+
+  // Put the on-screen clip in the player (or pause it when a non-YouTube clip is up).
+  const cue = () => {
+    clearYtTimers();
+    if (!ready.current) return;
+    if (!curYt) {
+      youtubeCommand(frame.current, "pauseVideo");
+      return;
+    }
+    ytState.current = -1;
+    setYtPlaying(false);
+    setYtStalled(false);
+    const auto = !reduced.current || asked.current;
+    youtubeCommand(frame.current, ytSound() ? "unMute" : "mute");
+    if (loadedId.current !== curYt) {
+      youtubeCommand(frame.current, auto ? "loadVideoById" : "cueVideoById", [curYt]);
+      loadedId.current = curYt;
+    } else if (auto) {
+      youtubeCommand(frame.current, "seekTo", [0, true]);
+      youtubeCommand(frame.current, "playVideo");
+    }
+    if (!auto) return;
+    const later = (ms: number, f: () => void) => ytTimers.current.push(setTimeout(f, ms));
+    // Not moving: try again silently.
+    later(3000, () => {
+      if (going()) return;
+      youtubeCommand(frame.current, "mute");
+      youtubeCommand(frame.current, "playVideo");
+      if (ytSound()) {
+        if (phone) setYtUnlocked(false);
+        else setMuted(true);
+      }
+    });
+    // Still not: hand the tap to the player.
+    later(5500, () => {
+      if (!going()) setYtStalled(true);
+    });
+  };
+  const cueRef = useRef(cue);
+  cueRef.current = cue;
+  useEffect(() => {
+    cueRef.current();
+    return clearYtTimers;
+  }, [curYt, cur?.key]);
+
+  // A tap on the player itself (the page loses focus to its frame): on phones that's
+  // what allows it sound, so turn sound on and make sure it's playing (the tap may
+  // have paused it). Then hand the keyboard back to the page.
+  const soundRef = useRef({ muted, curYt });
+  soundRef.current = { muted, curYt };
+  useEffect(() => {
+    const onBlur = () =>
+      setTimeout(() => {
+        if (!frame.current || document.activeElement !== frame.current || !soundRef.current.curYt) return;
+        setYtUnlocked(true);
+        setYtStalled(false);
+        if (soundRef.current.muted) setMuted(false);
+        youtubeCommand(frame.current, "unMute");
+        youtubeCommand(frame.current, "playVideo");
+        frame.current.blur();
+      }, 0);
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, []);
+
   const firstSound = useRef(true);
   useEffect(() => {
     // The initial state needs no toggling (and mustn't start a reduced-motion clip).
@@ -99,72 +211,16 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
     videos.current.forEach((v) => v && (v.muted = muted));
     const v = videos.current[active];
     if (!muted && v) play(v);
-    youtubeCommand(frame.current, muted ? "mute" : "unMute");
-    if (!muted) youtubeCommand(frame.current, "playVideo");
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a sound toggle
-  }, [muted]);
-
-  // A YouTube reel always loads muted (browsers block sound until asked) with a
-  // fixed URL — the sound button talks to it instead of reloading it. If sound is
-  // already on, it's turned on once the player is up.
-  const ytLoad = useMemo(
-    () => ({
-      autoplay: asked.current || !(typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches),
-      unmute: !muted,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- per clip, not per toggle
-    [active]
-  );
-
-  // What the on-screen YouTube reel is doing. Phones often won't start an embedded
-  // player on their own (or pause it when it's unmuted): the poster covers it until
-  // it really plays; if it won't, it retries muted, and failing that the player
-  // itself takes the tap (its play button) instead of the tap turning the page.
-  const [ytPlaying, setYtPlaying] = useState(false);
-  const [ytStalled, setYtStalled] = useState(false);
-  const ytState = useRef(-1);
-  const ytTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const clearYtTimers = () => {
-    ytTimers.current.forEach(clearTimeout);
-    ytTimers.current = [];
-  };
-  useEffect(() => {
-    clearYtTimers();
-    ytState.current = -1;
-    setYtPlaying(false);
-    setYtStalled(false);
-    return clearYtTimers;
-  }, [active]);
-  const onYtState = (st: number) => {
-    ytState.current = st;
-    if (st === 1) {
-      setYtPlaying(true);
-      setYtStalled(false);
+    if (curYt) {
+      youtubeCommand(frame.current, ytSound() ? "unMute" : "mute");
+      if (!muted) youtubeCommand(frame.current, "playVideo");
     }
-  };
-  const going = () => ytState.current === 1 || ytState.current === 3;
-  const onFrameLoad = () => {
-    if (!ytLoad.autoplay) return;
-    const later = (ms: number, f: () => void) => ytTimers.current.push(setTimeout(f, ms));
-    // The player takes a moment to listen after the page loads.
-    if (ytLoad.unmute)
-      for (const ms of [300, 1000, 2000])
-        later(ms, () => {
-          youtubeCommand(frame.current, "unMute");
-          youtubeCommand(frame.current, "playVideo");
-        });
-    // Not moving: try again silently (the speaker shows muted).
-    later(3000, () => {
-      if (going()) return;
-      youtubeCommand(frame.current, "mute");
-      youtubeCommand(frame.current, "playVideo");
-      if (ytLoad.unmute) setMuted(true);
-    });
-    // Still not: hand the tap to the player.
-    later(5500, () => {
-      if (!going()) setYtStalled(true);
-    });
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a sound toggle
+  }, [muted, ytUnlocked]);
+
+  // Phones: sound is on but the player hasn't been tapped yet → ask for the tap.
+  const askTap = !!curYt && phone && !ytUnlocked && !muted && ytPlaying;
+  const hole = !!curYt && (ytStalled || askTap);
 
   const go = (n: number) => {
     const el = track.current;
@@ -188,11 +244,60 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const backdrop = (src: string | null) => (
+    <>
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element -- the same frame, blurred to fill the tall stage
+        <img src={src} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-50 blur-2xl" />
+      )}
+      <div className="absolute inset-0 bg-[oklch(0.17_0.02_258/0.45)]" />
+    </>
+  );
+
   return (
-    <div className="absolute inset-0">
+    <div className="absolute inset-0 bg-[oklch(0.17_0.02_258)]">
+      {/* Under the reel: the one YouTube player, framed for the clip on screen.
+          Taller than its box by YouTube's title strip at each end, so the player's
+          own title overlay is cropped off (the caption says it). */}
+      {firstYt && (
+        <div className={`absolute inset-0 overflow-hidden ${curYt ? "" : "invisible"}`}>
+          {backdrop(curYt ? cur?.thumbnail ?? null : null)}
+          <div className={`overflow-hidden bg-black ${curTall ? "absolute inset-0" : "absolute inset-x-0 top-1/2 aspect-video -translate-y-1/2"}`}>
+            <YouTubeFrame
+              frameRef={(f) => {
+                frame.current = f;
+              }}
+              src={youtubeSrc(firstYt, { ambient: true, muted: true, autoplay: false, loop: false })}
+              title={cur?.headline ?? "Clip"}
+              hidden
+              onLoad={() => {
+                // The player listens a moment after load.
+                setTimeout(() => {
+                  ready.current = true;
+                  cueRef.current();
+                }, 400);
+              }}
+              onState={onYtState}
+              onBlocked={() => {
+                const bad = all.find((it) => youtubeId(it.embed) === loadedId.current);
+                loadedId.current = null;
+                if (bad) setBlocked((b) => new Set(b).add(bad.key));
+              }}
+              className={`absolute left-1/2 -translate-x-1/2 border-0 ${
+                curTall
+                  ? "top-[-72px] aspect-[9/16] h-[calc(100%+144px)] min-w-full"
+                  : "top-[-60px] h-[calc(100%+120px)] w-full"
+              }`}
+            />
+          </div>
+        </div>
+      )}
+
       <div
         ref={track}
-        className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        // Untouchable itself so a hole in a YouTube slide reaches the player below;
+        // every slide's own layers take touches (and still scroll this).
+        className="pointer-events-none relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         aria-roledescription="carousel"
         aria-label="Your year in clips"
       >
@@ -200,80 +305,83 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
           const near = Math.abs(k - active) <= 1;
           const file = it.mp4 || it.hls;
           const yt = youtubeId(it.embed);
-          const tall = yt && it.vertical;
+          const tall = !!yt && it.vertical;
+          // A YouTube slide is see-through to the shared player once it's really playing
+          // (or needs a tap); until then it shows the clip's still like any other.
+          const live = !!yt && k === active && (ytPlaying || ytStalled);
           return (
             <section
               key={it.key}
               data-idx={k}
-              className="relative flex h-full snap-start snap-always items-center overflow-hidden"
+              className={`relative flex h-full snap-start snap-always items-center overflow-hidden ${yt ? "" : "pointer-events-auto"}`}
               aria-roledescription="slide"
               aria-label={`${k + 1} of ${items.length}: ${it.headline}`}
             >
-              {/* backdrop: the same frame, blurred to fill the tall stage */}
-              {it.thumbnail && (
-                // eslint-disable-next-line @next/next/no-img-element -- league clip still
-                <img src={it.thumbnail} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-50 blur-2xl" />
+              {yt ? (
+                <>
+                  {!live && (
+                    <>
+                      {backdrop(it.thumbnail)}
+                      <div className={`overflow-hidden bg-black ${tall ? "absolute inset-0" : "relative aspect-video w-full"}`}>
+                        {it.thumbnail && (
+                          // eslint-disable-next-line @next/next/no-img-element -- clip still while the player loads
+                          <img src={it.thumbnail} alt="" className="h-full w-full object-cover" loading="lazy" />
+                        )}
+                      </div>
+                    </>
+                  )}
+                  {/* Takes swipes and page-turning taps over the player — except, when
+                      the player needs a tap, through a window in the middle. */}
+                  <div className="pointer-events-auto absolute inset-0" style={live && hole ? HOLE : undefined} />
+                  {live && hole && (
+                    <span className="pointer-events-none absolute left-1/2 top-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-semibold text-[oklch(0.2_0.02_258)] shadow-lg">
+                      {ytStalled ? (
+                        <>
+                          <Play size={14} fill="currentColor" /> Tap to play
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 size={15} /> Tap for sound
+                        </>
+                      )}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <>
+                  {backdrop(it.thumbnail)}
+                  <div className={`overflow-hidden bg-black ${tall ? "absolute inset-0" : "relative aspect-video w-full"}`}>
+                    {file && near ? (
+                      <ClipVideo
+                        videoRef={(v) => {
+                          videos.current[k] = v;
+                        }}
+                        mp4={it.mp4}
+                        hls={it.hls}
+                        poster={it.thumbnail}
+                        muted={muted}
+                        loop
+                        autoPlay={false}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : it.embed && k === active ? (
+                      <iframe
+                        src={it.embed + (it.embed.includes("?") ? "&" : "?") + "autoplay=muted"}
+                        title={it.headline}
+                        allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                        allowFullScreen
+                        className="h-full w-full border-0"
+                      />
+                    ) : it.thumbnail ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- league clip still
+                      <img src={it.thumbnail} alt="" className="h-full w-full object-cover" loading="lazy" />
+                    ) : null}
+                  </div>
+                </>
               )}
-              <div className="absolute inset-0 bg-[oklch(0.17_0.02_258/0.45)]" />
-
-              <div className={`overflow-hidden bg-black ${tall ? "absolute inset-0" : "relative aspect-video w-full"}`}>
-                {file && near ? (
-                  <ClipVideo
-                    videoRef={(v) => {
-                      videos.current[k] = v;
-                    }}
-                    mp4={it.mp4}
-                    hls={it.hls}
-                    poster={it.thumbnail}
-                    muted={muted}
-                    loop
-                    autoPlay={false}
-                    className="h-full w-full object-cover"
-                  />
-                ) : yt && k === active ? (
-                  <>
-                    {/* Not clickable: swipes over it must scroll the reels, not the player.
-                        Taller than its box by YouTube's title strip at each end, so the
-                        player's own title overlay is cropped off (the caption says it). */}
-                    <YouTubeFrame
-                      frameRef={(f) => {
-                        frame.current = f;
-                      }}
-                      src={youtubeSrc(yt, { ambient: true, muted: true, autoplay: ytLoad.autoplay })}
-                      title={it.headline}
-                      hidden
-                      onLoad={onFrameLoad}
-                      onState={onYtState}
-                      onBlocked={() => setBlocked((b) => new Set(b).add(it.key))}
-                      className={`absolute left-1/2 -translate-x-1/2 border-0 ${ytStalled ? "" : "pointer-events-none"} ${
-                        tall
-                          ? "top-[-72px] aspect-[9/16] h-[calc(100%+144px)] min-w-full"
-                          : "top-[-60px] h-[calc(100%+120px)] w-full"
-                      }`}
-                    />
-                    {/* Poster over the player until it's really playing (hides YouTube's own
-                        loading / play-button chrome); lifted if the player needs a tap. */}
-                    {it.thumbnail && !ytPlaying && !ytStalled && (
-                      // eslint-disable-next-line @next/next/no-img-element -- poster while the player loads
-                      <img src={it.thumbnail} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
-                    )}
-                  </>
-                ) : it.embed && k === active ? (
-                  <iframe
-                    src={it.embed + (it.embed.includes("?") ? "&" : "?") + "autoplay=muted"}
-                    title={it.headline}
-                    allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-                    allowFullScreen
-                    className="h-full w-full border-0"
-                  />
-                ) : it.thumbnail ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- league clip still
-                  <img src={it.thumbnail} alt="" className="h-full w-full object-cover" loading="lazy" />
-                ) : null}
-              </div>
 
               {/* caption, low on the stage like a reel */}
-              <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_top,oklch(0.14_0.02_258/0.92),oklch(0.14_0.02_258/0))] px-6 pb-9 pt-16">
+              <div className="pointer-events-auto absolute inset-x-0 bottom-0 bg-[linear-gradient(to_top,oklch(0.14_0.02_258/0.92),oklch(0.14_0.02_258/0))] px-6 pb-9 pt-16">
                 <div className="flex items-center gap-2 text-xs text-white/75">
                   {it.teamLogo && (
                     // eslint-disable-next-line @next/next/no-img-element -- ESPN team logo
@@ -296,9 +404,6 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
                 >
                   {it.credit} <ArrowUpRight size={12} />
                 </a>
-                {k === active && yt && ytStalled && (
-                  <p className="mt-3 text-xs font-semibold text-white">Tap ▶ on the clip to play it</p>
-                )}
                 {k === 0 && items.length > 1 && (
                   <p className="mt-3 text-xs text-white/60">Swipe up for the next clip</p>
                 )}
