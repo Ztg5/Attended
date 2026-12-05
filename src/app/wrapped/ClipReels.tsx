@@ -115,13 +115,55 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per clip, not per toggle
     [active]
   );
+
+  // What the on-screen YouTube reel is doing. Phones often won't start an embedded
+  // player on their own (or pause it when it's unmuted): the poster covers it until
+  // it really plays; if it won't, it retries muted, and failing that the player
+  // itself takes the tap (its play button) instead of the tap turning the page.
+  const [ytPlaying, setYtPlaying] = useState(false);
+  const [ytStalled, setYtStalled] = useState(false);
+  const ytState = useRef(-1);
+  const ytTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const clearYtTimers = () => {
+    ytTimers.current.forEach(clearTimeout);
+    ytTimers.current = [];
+  };
+  useEffect(() => {
+    clearYtTimers();
+    ytState.current = -1;
+    setYtPlaying(false);
+    setYtStalled(false);
+    return clearYtTimers;
+  }, [active]);
+  const onYtState = (st: number) => {
+    ytState.current = st;
+    if (st === 1) {
+      setYtPlaying(true);
+      setYtStalled(false);
+    }
+  };
+  const going = () => ytState.current === 1 || ytState.current === 3;
   const onFrameLoad = () => {
-    if (!ytLoad.unmute) return;
+    if (!ytLoad.autoplay) return;
+    const later = (ms: number, f: () => void) => ytTimers.current.push(setTimeout(f, ms));
     // The player takes a moment to listen after the page loads.
-    for (const ms of [300, 1000, 2000]) setTimeout(() => {
-      youtubeCommand(frame.current, "unMute");
+    if (ytLoad.unmute)
+      for (const ms of [300, 1000, 2000])
+        later(ms, () => {
+          youtubeCommand(frame.current, "unMute");
+          youtubeCommand(frame.current, "playVideo");
+        });
+    // Not moving: try again silently (the speaker shows muted).
+    later(3000, () => {
+      if (going()) return;
+      youtubeCommand(frame.current, "mute");
       youtubeCommand(frame.current, "playVideo");
-    }, ms);
+      if (ytLoad.unmute) setMuted(true);
+    });
+    // Still not: hand the tap to the player.
+    later(5500, () => {
+      if (!going()) setYtStalled(true);
+    });
   };
 
   const go = (n: number) => {
@@ -190,10 +232,6 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
                   />
                 ) : yt && k === active ? (
                   <>
-                    {it.thumbnail && (
-                      // eslint-disable-next-line @next/next/no-img-element -- poster while the player loads
-                      <img src={it.thumbnail} alt="" className="absolute inset-0 h-full w-full object-cover" />
-                    )}
                     {/* Not clickable: swipes over it must scroll the reels, not the player.
                         Taller than its box by YouTube's title strip at each end, so the
                         player's own title overlay is cropped off (the caption says it). */}
@@ -205,13 +243,20 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
                       title={it.headline}
                       hidden
                       onLoad={onFrameLoad}
+                      onState={onYtState}
                       onBlocked={() => setBlocked((b) => new Set(b).add(it.key))}
-                      className={`pointer-events-none absolute left-1/2 -translate-x-1/2 border-0 ${
+                      className={`absolute left-1/2 -translate-x-1/2 border-0 ${ytStalled ? "" : "pointer-events-none"} ${
                         tall
                           ? "top-[-72px] aspect-[9/16] h-[calc(100%+144px)] min-w-full"
                           : "top-[-60px] h-[calc(100%+120px)] w-full"
                       }`}
                     />
+                    {/* Poster over the player until it's really playing (hides YouTube's own
+                        loading / play-button chrome); lifted if the player needs a tap. */}
+                    {it.thumbnail && !ytPlaying && !ytStalled && (
+                      // eslint-disable-next-line @next/next/no-img-element -- poster while the player loads
+                      <img src={it.thumbnail} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
+                    )}
                   </>
                 ) : it.embed && k === active ? (
                   <iframe
@@ -251,6 +296,9 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
                 >
                   {it.credit} <ArrowUpRight size={12} />
                 </a>
+                {k === active && yt && ytStalled && (
+                  <p className="mt-3 text-xs font-semibold text-white">Tap ▶ on the clip to play it</p>
+                )}
                 {k === 0 && items.length > 1 && (
                   <p className="mt-3 text-xs text-white/60">Swipe up for the next clip</p>
                 )}

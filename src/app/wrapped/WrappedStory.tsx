@@ -43,6 +43,9 @@ function Stage({
 }) {
   const yt = youtubeId(slide.video?.embed);
   const [ytBlocked, setYtBlocked] = useState(false);
+  // Phones may not start a background player at all: the still stays over it until
+  // it's really playing, so YouTube's play button never shows (or eats a tap).
+  const [ytPlaying, setYtPlaying] = useState(false);
   return (
     <div
       data-tone={slide.tone}
@@ -56,10 +59,6 @@ function Stage({
         <>
           {slide.video && yt ? (
             <>
-              {slide.image && (
-                // eslint-disable-next-line @next/next/no-img-element -- clip still, under the player while it loads
-                <img src={slide.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
-              )}
               {!rm && !ytBlocked && (
                 // A moving picture, not a player: cropped to cover the stage, no
                 // controls, and taps pass through to the slide. Blocked here → the still.
@@ -68,6 +67,7 @@ function Stage({
                   title=""
                   hidden
                   onBlocked={() => setYtBlocked(true)}
+                  onState={(st) => st === 1 && setYtPlaying(true)}
                   allow="autoplay; encrypted-media"
                   // Taller than the stage by YouTube's title strip at each end, so the
                   // player's own title overlay sits off-screen.
@@ -75,6 +75,10 @@ function Stage({
                     slide.video.vertical ? "aspect-[9/16] min-w-full" : "aspect-video"
                   }`}
                 />
+              )}
+              {slide.image && !ytPlaying && (
+                // eslint-disable-next-line @next/next/no-img-element -- clip still, over the player until it plays
+                <img src={slide.image} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
               )}
             </>
           ) : slide.video ? (

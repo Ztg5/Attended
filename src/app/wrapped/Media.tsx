@@ -123,6 +123,7 @@ export function YouTubeFrame({
   frameRef,
   onLoad,
   onBlocked,
+  onState,
   allow = "autoplay; encrypted-media; picture-in-picture",
   hidden,
 }: {
@@ -132,12 +133,16 @@ export function YouTubeFrame({
   frameRef?: (f: HTMLIFrameElement | null) => void;
   onLoad?: () => void;
   onBlocked: () => void;
+  /** Player state changes (YouTube's codes: 1 playing, 2 paused, 3 buffering, -1/5 not started). */
+  onState?: (state: number) => void;
   allow?: string;
   hidden?: boolean;
 }) {
   const own = useRef<HTMLIFrameElement | null>(null);
   const blocked = useRef(onBlocked);
   blocked.current = onBlocked;
+  const state = useRef(onState);
+  state.current = onState;
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
@@ -145,6 +150,8 @@ export function YouTubeFrame({
       try {
         const d = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
         if (d?.event === "onError") blocked.current();
+        else if (d?.event === "onStateChange" && typeof d.info === "number") state.current?.(d.info);
+        else if (d?.event === "infoDelivery" && typeof d.info?.playerState === "number") state.current?.(d.info.playerState);
       } catch {
         /* not the player's message */
       }
