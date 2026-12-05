@@ -222,6 +222,21 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
   const askTap = !!curYt && phone && !ytUnlocked && !muted && ytPlaying;
   const hole = !!curYt && (ytStalled || askTap);
 
+  // Swipes by hand, for the slide whose reel can't scroll while its tap window is up.
+  const swipeY = useRef<number | null>(null);
+  const swipeHandlers = {
+    onTouchStart: (e: React.TouchEvent) => {
+      swipeY.current = e.touches[0]?.clientY ?? null;
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const start = swipeY.current;
+      swipeY.current = null;
+      const end = e.changedTouches[0]?.clientY;
+      if (start == null || end == null || Math.abs(end - start) < 40) return;
+      go(active + (end < start ? 1 : -1));
+    },
+  };
+
   const go = (n: number) => {
     const el = track.current;
     if (!el) return;
@@ -295,9 +310,10 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
 
       <div
         ref={track}
-        // Untouchable itself so a hole in a YouTube slide reaches the player below;
-        // every slide's own layers take touches (and still scroll this).
-        className="pointer-events-none relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        // While a YouTube slide shows its tap window, the reel itself goes untouchable so
+        // taps in the window reach the player below. (Phones won't scroll a list that
+        // ignores touches, so that slide handles its own swipes meanwhile.)
+        className={`${hole ? "pointer-events-none" : ""} relative h-full snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
         aria-roledescription="carousel"
         aria-label="Your year in clips"
       >
@@ -313,7 +329,8 @@ export function ClipReels({ items: all }: { items: ReelItem[] }) {
             <section
               key={it.key}
               data-idx={k}
-              className={`relative flex h-full snap-start snap-always items-center overflow-hidden ${yt ? "" : "pointer-events-auto"}`}
+              className="relative flex h-full snap-start snap-always items-center overflow-hidden"
+              {...(live && hole ? swipeHandlers : {})}
               aria-roledescription="slide"
               aria-label={`${k + 1} of ${items.length}: ${it.headline}`}
             >
